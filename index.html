@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#05080e" />
+    <meta
+      name="description"
+      content="Geochron-style live world map with day/night terminator, earthquakes, ISS, storms, and radar."
+    />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <title>Geochron Live World Map</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="map" aria-label="Live world map"></canvas>
+
+      <header id="hour-bar" aria-label="Longitude hour bar">
+        <div id="hour-ticks"></div>
+        <div id="sun-pip" title="Subsolar longitude"></div>
+      </header>
+
+      <section id="readouts" aria-live="polite">
+        <div class="readout">
+          <span class="label">UTC</span>
+          <strong id="utc-time">--:--:--</strong>
+          <span id="utc-date" class="sub"></span>
+        </div>
+        <div class="readout">
+          <span class="label">LOCAL</span>
+          <strong id="local-time">--:--:--</strong>
+          <span id="local-zone" class="sub"></span>
+        </div>
+        <div class="readout compact" id="iss-chip" hidden>
+          <span class="label">ISS</span>
+          <strong id="iss-summary">tracking…</strong>
+          <span id="iss-aos" class="aos-badge" hidden>ISS IN RANGE (AOS)</span>
+        </div>
+        <div class="readout compact" id="launch-chip" hidden>
+          <span class="label">NEXT SPACEX</span>
+          <strong id="launch-countdown">T- --:--:--</strong>
+          <span id="launch-summary" class="sub">Waiting for Launch Library…</span>
+        </div>
+        <div class="readout compact" id="sun-chip">
+          <span class="label">SUN · EL PASO</span>
+          <strong id="sun-times">--:-- / --:--</strong>
+          <span id="sun-summary" class="sub">Sunrise / sunset</span>
+        </div>
+        <div class="readout compact" id="kp-chip" hidden>
+          <span class="label">AURORA · KP</span>
+          <strong id="kp-value">--</strong>
+          <span id="kp-summary" class="sub">Waiting for SWPC…</span>
+        </div>
+      </section>
+
+      <button type="button" class="readout compact hf-chip" id="hf-chip" hidden>
+        <span class="label">SOLAR / HF</span>
+        <strong id="hf-summary">SFI -- · Kp --</strong>
+        <span id="hf-scales" class="sub">R- S- G-</span>
+      </button>
+
+      <div id="search-wrap">
+        <button type="button" id="search-btn" aria-label="Search cities" aria-expanded="false">⌕</button>
+        <div id="search-panel" hidden>
+          <input id="search-input" type="search" placeholder="City or landmark" autocomplete="off" />
+          <div id="search-results" role="listbox"></div>
+        </div>
+      </div>
+
+      <div id="radar-controls" hidden>
+        <button type="button" id="radar-play" aria-label="Pause radar loop">Pause</button>
+        <span id="radar-stamp">Radar --:-- UTC</span>
+      </div>
+
+      <div id="city-strip" aria-label="City clocks"></div>
+      <div id="city-pins"></div>
+
+      <div id="zoom-controls" aria-label="Map zoom">
+        <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+        <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+        <button type="button" id="zoom-reset">Reset</button>
+      </div>
+
+      <div id="toolbar">
+        <button type="button" id="layers-btn" aria-expanded="false" aria-controls="layer-panel">
+          Layers
+        </button>
+        <button type="button" id="tv-btn" aria-pressed="false">TV Mode</button>
+        <button type="button" id="fullscreen-btn">Fullscreen</button>
+      </div>
+
+      <aside id="layer-panel" hidden>
+        <div class="panel-head">
+          <h1>Live layers</h1>
+          <button type="button" id="close-panel" aria-label="Close layer panel">×</button>
+        </div>
+
+        <label class="layer-row">
+          <input type="checkbox" data-layer="daynight" checked />
+          <span>Day / night terminator</span>
+          <i class="dot ok" data-status="daynight"></i>
+        </label>
+        <p class="meta" data-meta="daynight">Computed locally from solar position</p>
+
+        <label class="layer-row">
+          <input type="checkbox" data-layer="quakes" checked />
+          <span>Earthquakes (USGS, 24h)</span>
+          <i class="dot" data-status="quakes"></i>
+        </label>
+        <div class="subrow">
+          <label><input type="radio" name="quake-mag" value="2.5" checked /> M2.5+</label>
+          <label><input type="radio" name="quake-mag" value="4.5" /> M4.5+</label>
+        </div>
+        <p class="meta" data-meta="quakes">Waiting for USGS…</p>
+
+        <label class="layer-row">
+          <input type="checkbox" data-layer="iss" checked />
+          <span>ISS tracker & orbit</span>
+          <i class="dot" data-status="iss"></i>
+        </label>
+        <p class="meta" data-meta="iss">Waiting for ISS telemetry…</p>
+
+        <label class="layer-row">
+          <input type="checkbox" data-layer="storms" checked />
+          <span>Hurricanes & tropical storms</span>
+          <i class="dot" data-status="storms"></i>
+        </label>
+        <label class="layer-row nested">
+          <input type="checkbox" data-layer="sampleStorm" />
+          <span>Sample hurricane preview</span>
+        </label>
+        <p class="meta" data-meta="storms">Waiting for storm feeds…</p>
+
+        <label class="layer-row">
+          <input type="checkbox" data-layer="radar" checked />
+          <span>Weather radar loop</span>
+          <i class="dot" data-status="radar"></i>
+        </label>
+        <label class="slider-row">
+          Radar opacity
+          <input type="range" id="radar-opacity" min="0.1" max="1" step="0.05" value="0.62" />
+        </label>
+        <p class="meta" data-meta="radar">Waiting for RainViewer…</p>
+
+        <label class="layer-row">
+          <input type="checkbox" data-layer="clouds" />
+          <span>Live clouds</span>
+          <i class="dot" data-status="clouds"></i>
+        </label>
+        <p class="meta" data-meta="clouds">NASA GIBS satellite clouds</p>
+
+        <label class="layer-row">
+          <input type="checkbox" data-layer="alerts" checked />
+          <span>NWS severe weather alerts</span>
+          <i class="dot" data-status="alerts"></i>
+        </label>
+        <p class="meta" data-meta="alerts">Waiting for NWS…</p>
+
+        <label class="layer-row">
+          <input type="checkbox" data-layer="spacex" checked />
+          <span>SpaceX launches</span>
+          <i class="dot" data-status="spacex"></i>
+        </label>
+        <p class="meta" data-meta="spacex">Waiting for Launch Library…</p>
+
+        <label class="layer-row">
+          <input type="checkbox" data-layer="borders" checked />
+          <span>Borders & Labels</span>
+          <i class="dot ok" data-status="borders"></i>
+        </label>
+        <p class="meta" data-meta="borders">Esri boundaries, places, and deep-zoom roads</p>
+
+        <label class="layer-row">
+          <input type="checkbox" data-layer="sky" checked />
+          <span>Sun & Moon</span>
+          <i class="dot ok" data-status="sky"></i>
+        </label>
+        <p class="meta" data-meta="sky">Subsolar and sublunar points</p>
+
+        <label class="layer-row">
+          <input type="checkbox" data-layer="aurora" checked />
+          <span>Aurora & solar</span>
+          <i class="dot" data-status="aurora"></i>
+        </label>
+        <p class="meta" data-meta="aurora">Waiting for NOAA SWPC…</p>
+
+        <label class="layer-row">
+          <input type="checkbox" data-layer="wildfires" checked />
+          <span>Active wildfires</span>
+          <i class="dot" data-status="wildfires"></i>
+        </label>
+        <p class="meta" data-meta="wildfires">Waiting for NASA EONET…</p>
+
+        <label class="layer-row">
+          <input type="checkbox" data-layer="aircraft" />
+          <span>Live aircraft</span>
+          <i class="dot" data-status="aircraft"></i>
+        </label>
+        <p class="meta" data-meta="aircraft">Off until zoomed in · OpenSky</p>
+
+        <label class="layer-row">
+          <input type="checkbox" data-layer="hydro" checked />
+          <span>Rivers & US flood gauges</span>
+          <i class="dot" data-status="hydro"></i>
+        </label>
+        <p class="meta" data-meta="hydro">Waiting for Natural Earth and NOAA NWPS…</p>
+
+        <label class="layer-row">
+          <input type="checkbox" data-layer="currents" />
+          <span>Ocean currents</span>
+          <i class="dot ok" data-status="currents"></i>
+        </label>
+        <p class="meta" data-meta="currents">Warm coral and cold cyan surface currents</p>
+
+        <div class="ham-section">
+          <h2>Ham / DX</h2>
+          <label class="layer-row">
+            <input type="checkbox" data-layer="qth" checked />
+            <span>QTH station pin</span>
+            <i class="dot ok" data-status="qth"></i>
+          </label>
+          <p class="meta" data-meta="qth">QTH · DM61 · El Paso</p>
+          <label class="layer-row">
+            <input type="checkbox" data-layer="grids" />
+            <span>Maidenhead grid squares</span>
+          </label>
+          <label class="layer-row">
+            <input type="checkbox" data-layer="greyline" />
+            <span>DX greyline</span>
+          </label>
+          <label class="layer-row">
+            <input type="checkbox" data-layer="issFootprint" checked />
+            <span>ISS radio footprint</span>
+          </label>
+          <label class="layer-row">
+            <input type="checkbox" data-layer="dxPath" />
+            <span>DX path tool</span>
+          </label>
+          <p class="meta">Shift+click the map, or turn on DX path and click a target.</p>
+          <label class="layer-row">
+            <input type="checkbox" data-layer="solarHf" checked />
+            <span>Solar / HF readout</span>
+            <i class="dot" data-status="solarHf"></i>
+          </label>
+          <p class="meta" data-meta="solarHf">Waiting for NOAA SWPC…</p>
+          <form id="qth-form" class="qth-form">
+            <label>Callsign <input id="qth-call" type="text" maxlength="12" value="" placeholder="Callsign (optional)" /></label>
+            <label>Lat <input id="qth-lat" type="number" step="0.0001" value="31.7619" /></label>
+            <label>Lon <input id="qth-lon" type="number" step="0.0001" value="-106.4850" /></label>
+            <button type="submit">Save QTH</button>
+          </form>
+        </div>
+
+        <div class="city-editor">
+          <h2>City clocks</h2>
+          <div id="city-toggles"></div>
+          <button type="button" id="edit-clocks-btn">Edit clocks</button>
+        </div>
+
+        <p class="credits">
+          Overview maps NASA Earth Observatory. Zoom imagery and borders
+          Esri, Maxar, Earthstar Geographics. Night lights NASA GIBS VIIRS.
+          Quakes USGS. ISS CelesTrak /
+          WhereTheISS.at. Storms NASA EONET and NOAA. Radar
+          <a href="https://www.rainviewer.com/" target="_blank" rel="noreferrer">RainViewer</a>.
+          Alerts NWS. Launches
+          <a href="https://thespacedevs.com/llapi" target="_blank" rel="noreferrer">Launch Library 2</a>.
+          Clouds NASA GIBS. Aurora NOAA SWPC. Fires NASA EONET. Aircraft OpenSky.
+          Rivers Natural Earth. Flood gauges NOAA NWPS.
+          Solar flux and R/S/G scales NOAA SWPC. Maidenhead grids and DX paths computed locally.
+          Search Open-Meteo and Wikipedia.
+        </p>
+      </aside>
+
+      <div id="popup" hidden>
+        <button type="button" id="popup-close" aria-label="Close details">×</button>
+        <div id="popup-body"></div>
+      </div>
+
+      <div id="hf-popover" hidden>
+        <div class="panel-head">
+          <h2>Solar / HF</h2>
+          <button type="button" id="hf-close" aria-label="Close solar readout">×</button>
+        </div>
+        <div id="hf-body"></div>
+      </div>
+
+      <div id="dx-card" hidden>
+        <div class="panel-head">
+          <h2>DX path</h2>
+          <button type="button" id="dx-clear" >Clear</button>
+        </div>
+        <div id="dx-body"></div>
+      </div>
+
+      <div id="current-tip" hidden></div>
+
+      <div id="clock-modal" hidden>
+        <div class="modal-card" role="dialog" aria-labelledby="clock-modal-title">
+          <div class="panel-head">
+            <h2 id="clock-modal-title">City clocks</h2>
+            <button type="button" id="clock-modal-close" aria-label="Close clock editor">×</button>
+          </div>
+          <div id="clock-modal-list"></div>
+          <form id="clock-add-form">
+            <input id="clock-add-name" type="text" placeholder="City or landmark" required />
+            <button type="submit">Add</button>
+          </form>
+          <p class="meta">Add a catalog city or search any place. Saved on this device.</p>
+        </div>
+      </div>
+
+      <div id="boot" class="boot">Loading Earth maps…</div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
